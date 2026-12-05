@@ -26,6 +26,12 @@
   .tools button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;font-size:14px;color:var(--ink)}
 
   [hidden]{display:none!important}
+  button:disabled{opacity:.4}
+  .unit:disabled{opacity:.28;pointer-events:none}
+  #lockNote{background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:10px;padding:8px 10px;
+    font-size:14px;font-weight:700;margin-bottom:8px;line-height:1.4}
+  #lockBadge{font-size:13px;background:#f59e0b;color:#1f2937;border-radius:999px;padding:2px 9px;margin-left:8px;
+    font-weight:700;vertical-align:middle;white-space:nowrap}
   @media(max-width:480px){main{padding:8px 6px 40px}.card{padding:8px}}
 
   /* 凍結窗格：表格自己捲動，表頭（棟／門號）固定在上方，樓層欄固定在左側 */
@@ -91,7 +97,7 @@
 </head>
 <body>
 <header>
-  <h1>住戶執行面板</h1>
+  <h1>住戶執行面板<span id="lockBadge" hidden>🔒 已鎖定</span></h1>
   <div id="clock"></div>
 </header>
 <div id="alarmBar" hidden>
@@ -102,8 +108,9 @@
 
 <main>
   <section class="card">
+    <div id="lockNote" hidden>🔒 面板已鎖定：只有執行中那一戶的「取消」可以按，按取消後才會解鎖。</div>
     <div class="boardwrap"><table class="board" id="board"></table></div>
-    <p class="hint" style="margin-top:10px">按一下＝執行（開始倒數），再按一下＝取消。<b class="dtxt"></b>內未取消，會發出最大音量警報與震動。請保持此頁面開啟在前景。</p>
+    <p class="hint" style="margin-top:10px">按一下＝執行（開始倒數，並鎖住整個面板防誤觸），再按該戶的「取消」＝取消並解鎖。<b class="dtxt"></b>內未取消，會發出最大音量警報與震動。請保持此頁面開啟在前景。</p>
     <div class="tools">
       <button id="testBtn" type="button">🔊 測試聲音／震動（2 秒）</button>
     </div>
@@ -237,6 +244,7 @@
 
   function press(id) {
     unlockAudio();
+    if (!active[id] && Object.keys(active).length) return;   // 面板鎖定中：只有執行中的那戶能按
     if (active[id]) {
       delete active[id];
       addEvent(id, 'cancel');
@@ -275,6 +283,8 @@
       renderUnit(id, now);
     }
     if (changed) save(KEY_ACTIVE, active);
+
+    applyPanelLock();
 
     if (alarming.length) {
       alarmList.textContent = alarming.map(id => unitById[id].label).join('、');
@@ -460,13 +470,27 @@
   const ub = $('unlockBtn');
   function endHold() { if (holdT) { clearTimeout(holdT); holdT = null; } ub.classList.remove('holding'); }
   ub.addEventListener('pointerdown', () => {
-    if (holdT) return;
+    if (holdT || ub.disabled) return;
     ub.classList.add('holding');
     holdT = setTimeout(() => { holdT = null; ub.classList.remove('holding'); unlock(); }, HOLD_MS);
   });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => ub.addEventListener(ev, endHold));
   ub.addEventListener('contextmenu', e => e.preventDefault());
   ub.addEventListener('click', e => { if (e.detail === 0) unlock(); });   // 鍵盤操作
+
+  // ---------- 面板鎖定：有一戶在執行中，就鎖住其他所有操作，按取消才解鎖 ----------
+  let lockSig = null;
+  function applyPanelLock() {
+    const ids = Object.keys(active), sig = ids.join(',');
+    if (sig === lockSig) return;
+    lockSig = sig;
+    const locked = ids.length > 0;
+    for (const u of units) btnById[u.id].disabled = locked && !active[u.id];
+    ['testBtn', 'unlockBtn', 'clearBtn', 'qUnit', 'qType'].forEach(id => { $(id).disabled = locked; });
+    $('lockNote').hidden = !locked;
+    $('lockBadge').hidden = !locked;
+    if (locked && unlocked) lock('已執行，時間設定已自動鎖定。');
+  }
 
   // ---------- 啟動 ----------
   renderDelay();
