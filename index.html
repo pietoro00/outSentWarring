@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f2937">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
 <title>住戶執行面板</title>
 <style>
   :root{
@@ -122,6 +124,8 @@
   /* 長按進度（要放在最後，才不會被前面的 background 簡寫蓋掉） */
   .unit.run,.unit.alarm{background-image:linear-gradient(to right,rgba(255,255,255,.5) var(--p,0%),transparent var(--p,0%))}
   #bigCancel{background-image:linear-gradient(to right,rgba(255,255,255,.5) var(--p,0%),transparent var(--p,0%))}
+  /* 長按目標不讓瀏覽器接手手勢：手機震動、手指抖動時才不會被當成滑動而中斷 */
+  #bigCancel,#unlockBtn,.unit.run,.unit.alarm{touch-action:none}
 </style>
 </head>
 <body>
@@ -176,6 +180,21 @@
     <button id="unlockBtn" class="btn" type="button"><span class="prog"></span><span class="lbl">🔒 按住 1.5 秒解鎖修改</span></button>
     <p id="setMsg">鎖定時無法修改，避免誤觸。修改後只影響之後按下的執行，進行中的倒數不變。</p>
   </section>
+
+    <section class="card">
+      <h2>背景警報</h2>
+      <p class="hint" id="notifState" style="margin:0 2px 8px"></p>
+      <div class="tools">
+        <button id="notifBtn" type="button">允許通知</button>
+        <button id="bgTestBtn" type="button">🔔 背景測試（8 秒後響）</button>
+      </div>
+      <p id="bgMsg" class="hint" style="margin:0 2px 8px"></p>
+      <ul class="how">
+        <li>執行中，頁面會播放人耳聽不到的低頻音來保持運作；手機通知欄出現「住戶執行面板」播放控制是正常的，請不要關掉。</li>
+        <li>鎖螢幕或切到別的 App 時，網頁本身不能震動，改由<b>通知</b>震動，所以請按「允許通知」。</li>
+        <li>建議用 Chrome 選單的「加到主畫面／安裝應用程式」，並到手機設定把 Chrome 的電池設為「不受限制」。</li>
+      </ul>
+    </section>
 
     <section class="card">
       <h2>格子大小</h2>
@@ -320,6 +339,8 @@
 
   function startUnit(id) {
     unlockAudio();
+    askNotify();                                   // 第一次會跳出「允許通知」
+    keepEl.play().catch(() => {});                 // 在點擊當下開始保活播放
     if (Object.keys(active).length) return;   // 面板鎖定中：已有一戶在執行
     active[id] = { t: Date.now(), d: delaySec * 1000, alarmed: false };
     addEvent(id, 'start');
@@ -340,23 +361,28 @@
 
   // 長按確認：按住 HOLD_MS 才觸發，中途放開／滑開／捲動就取消；成功後吃掉放手時的那一下 click，避免又被當成「執行」
   function attachHold(el, { ms = HOLD_MS, enabled = () => true, onProgress, onDone }) {
-    let t = null, raf = 0, t0 = 0, noClick = false;
-    const stop = () => {
+    let t = null, raf = 0, t0 = 0, noClick = false, on = false, x0 = 0, y0 = 0;
+    const stop = ok => {
       clearTimeout(t); t = null; cancelAnimationFrame(raf); raf = 0;
       el.classList.remove('holding');
       if (onProgress) onProgress(0);
+      if (on) { on = false; holdCount--; if (!ok && holdCount === 0) resumeVibe(); }
     };
     const frame = () => { if (onProgress) onProgress(Math.min(1, (Date.now() - t0) / ms)); raf = requestAnimationFrame(frame); };
-    el.addEventListener('pointerdown', () => {
+    el.addEventListener('pointerdown', e => {
       noClick = false;
       if (t || el.disabled || !enabled()) return;
+      try { el.setPointerCapture(e.pointerId); } catch {}   // 手指在按鈕上抖動、滑到邊緣也不會中斷
+      x0 = e.clientX; y0 = e.clientY;
+      on = true; holdCount++; pauseVibe();                  // 按住時先停止震動，手指才不會被震到滑開
       t0 = Date.now(); el.classList.add('holding'); frame();
       t = setTimeout(() => {
-        stop(); noClick = true; setTimeout(() => { noClick = false; }, 600);
+        stop(true); noClick = true; setTimeout(() => { noClick = false; }, 600);
         onDone();
       }, ms);
     });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, () => { if (t) stop(); }));
+    el.addEventListener('pointermove', e => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 90) stop(); });   // 滑開很遠才算放棄
+    ['pointerup', 'pointercancel'].forEach(ev => el.addEventListener(ev, () => { if (t) stop(); }));
     el.addEventListener('contextmenu', e => e.preventDefault());
     el.addEventListener('click', e => { if (noClick) { noClick = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   }
@@ -397,14 +423,18 @@
 
     applyPanelLock();
     renderCancelBar(now);
+    syncKeep(now);
 
     if (alarming.length) {
-      alarmList.textContent = alarming.map(id => unitById[id].label).join('、');
+      const names = alarming.map(id => unitById[id].label).join('、');
+      alarmList.textContent = names;
       alarmBar.hidden = false; flash.style.display = 'block';
       startAlarm();
+      if (document.hidden) notifyAlarm(names); else closeNotif();
     } else {
       alarmBar.hidden = true; flash.style.display = 'none';
       if (!testing) stopAlarm();
+      closeNotif();
     }
   }
 
@@ -454,67 +484,155 @@
   }));
   applySize();
 
-  // ---------- 聲音 ----------
-  let ctx = null, nodes = null, vibTimer = null, testing = false;
+  // ---------- 聲音／震動／背景 ----------
+  // 要在背景（鎖螢幕、切到別的 App）也能響：
+  //  1. 執行中持續播放一段人耳聽不到的低頻音（保活）。Chrome 不會凍結正在播音的頁面，計時才不會停。
+  //  2. 警笛用 <audio> 播放，背景播放比 WebAudio 可靠。
+  //  3. 背景時網頁不能直接震動，改用「通知」震動（需允許通知）。
+  let vibTimer = null, vibPaused = false, testing = false, testBgUntil = 0, holdCount = 0;
+  let sirenWanted = false, primed = false, lastKeepTry = 0, keepLabel = '';
+
+  function wavUrl(samples, rate) {
+    const n = samples.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+    str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    str(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, samples[i], true);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+  const keepEl = new Audio(), sirenEl = new Audio();
+  (function buildSounds() {
+    const kr = 8000, ks = new Int16Array(kr);                    // 25Hz 低頻、整數個週期，循環不會有喀聲
+    for (let i = 0; i < kr; i++) ks[i] = Math.round(1800 * Math.sin(2 * Math.PI * 25 * i / kr));
+    keepEl.src = wavUrl(ks, kr); keepEl.loop = true;
+    const sr = 22050, n = Math.round(sr * 1.6), ss = new Int16Array(n);   // 方波警笛，900–2700Hz 來回掃動，滿幅
+    let ph = 0;
+    for (let i = 0; i < n; i++) {
+      const tri = 1 - 4 * Math.abs(((i / sr) / 0.4) % 1 - 0.5);
+      ph += 2 * Math.PI * (1800 + 900 * tri) / sr;
+      ss[i] = Math.sin(ph) >= 0 ? 31000 : -31000;
+    }
+    sirenEl.src = wavUrl(ss, sr); sirenEl.loop = true; sirenEl.volume = 1;
+    try {
+      if ('mediaSession' in navigator) {
+        const back = () => { keepEl.play().catch(() => {}); };
+        navigator.mediaSession.setActionHandler('pause', back);   // 不讓通知欄的暫停鈕把保活關掉
+        navigator.mediaSession.setActionHandler('stop', back);
+      }
+    } catch {}
+  })();
 
   function unlockAudio() {
-    try {
-      // iOS 17+：即使靜音開關打開也要發聲
-      if (navigator.audioSession) navigator.audioSession.type = 'playback';
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      const buf = ctx.createBuffer(1, 1, 22050);
-      const src = ctx.createBufferSource();
-      src.buffer = buf; src.connect(ctx.destination); src.start(0);
-    } catch {}
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}   // iOS：靜音開關打開也要發聲
+    if (!primed) {
+      primed = true;
+      sirenEl.muted = true;
+      sirenEl.play().then(() => { if (!sirenWanted) { sirenEl.pause(); sirenEl.currentTime = 0; } sirenEl.muted = false; })
+        .catch(() => { primed = false; sirenEl.muted = false; });
+    }
+    if ((Object.keys(active).length || Date.now() < testBgUntil) && keepEl.paused) keepEl.play().catch(() => {});
+  }
+
+  function syncKeep(now) {
+    const ids = Object.keys(active).sort((a, b) => active[a].t - active[b].t);
+    const want = ids.length > 0 || now < testBgUntil;
+    if (want) {
+      if (keepEl.paused && now - lastKeepTry > 2000) { lastKeepTry = now; keepEl.play().catch(() => {}); }
+      if ('mediaSession' in navigator) {
+        const f = ids[0];
+        const label = f ? `${unitById[f].label}｜${now - active[f].t >= active[f].d ? '警報中' : '計時中'}` : '背景測試';
+        if (label !== keepLabel) {
+          keepLabel = label;
+          try { navigator.mediaSession.metadata = new MediaMetadata({ title: '住戶執行面板', artist: label }); navigator.mediaSession.playbackState = 'playing'; } catch {}
+        }
+      }
+    } else {
+      if (!keepEl.paused) keepEl.pause();
+      if (keepLabel) { keepLabel = ''; try { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; } catch {} }
+    }
   }
 
   function startAlarm() {
     startVibrate();
-    if (nodes) return;
-    try {
-      if (!ctx) unlockAudio();
-      if (!ctx) return;
-      if (ctx.state === 'suspended') ctx.resume();
-      // 方波警笛：滿幅 (gain=1)，頻率 900–2700Hz 來回掃動，人耳最敏感的頻段
-      const osc = ctx.createOscillator(); osc.type = 'square'; osc.frequency.value = 1800;
-      const osc2 = ctx.createOscillator(); osc2.type = 'sawtooth'; osc2.frequency.value = 1805;
-      const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 2.5;
-      const lfoGain = ctx.createGain(); lfoGain.gain.value = 900;
-      lfo.connect(lfoGain); lfoGain.connect(osc.frequency); lfoGain.connect(osc2.frequency);
-      const shaper = ctx.createWaveShaper();          // 硬削波，推到數位最大值
-      const curve = new Float32Array(256);
-      for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.max(-1, Math.min(1, x * 4)); }
-      shaper.curve = curve;
-      const g = ctx.createGain(); g.gain.value = 1;
-      osc.connect(shaper); osc2.connect(shaper); shaper.connect(g); g.connect(ctx.destination);
-      osc.start(); osc2.start(); lfo.start();
-      nodes = { osc, osc2, lfo, g };
-    } catch {}
+    sirenWanted = true;
+    if (sirenEl.paused) sirenEl.play().catch(() => {});
   }
-
   function stopAlarm() {
-    if (nodes) {
-      try { nodes.osc.stop(); nodes.osc2.stop(); nodes.lfo.stop(); nodes.g.disconnect(); } catch {}
-      nodes = null;
-    }
+    sirenWanted = false;
+    if (!sirenEl.paused) { sirenEl.pause(); sirenEl.currentTime = 0; }
     stopVibrate();
   }
 
+  // 震動：前景時由網頁震動；按住取消鈕時暫停，手指才不會被震到滑開
+  function buzz() { if (vibPaused) return; try { navigator.vibrate([1500, 150, 1500, 150]); } catch {} }
   function startVibrate() {
     if (vibTimer || !navigator.vibrate) return;
-    const buzz = () => { try { navigator.vibrate([1500, 150, 1500, 150]); } catch {} };
     buzz(); vibTimer = setInterval(buzz, 3300);
   }
   function stopVibrate() {
     if (vibTimer) { clearInterval(vibTimer); vibTimer = null; }
+    if (holdCount === 0) vibPaused = false;
     try { navigator.vibrate && navigator.vibrate(0); } catch {}
   }
+  function pauseVibe() { vibPaused = true; try { navigator.vibrate && navigator.vibrate(0); } catch {} }
+  function resumeVibe() { vibPaused = false; if (vibTimer) buzz(); }
+
+  // ---------- 通知（背景時用來震動） ----------
+  let swReg = null, lastNotify = 0, notifOpen = false;
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { swReg = r; }).catch(() => {});
+  }
+  const notifState = () => ('Notification' in window ? Notification.permission : 'unsupported');
+  function renderNotif() {
+    const st = notifState();
+    $('notifState').textContent = {
+      granted: '通知：已允許 ✔　背景時會用通知震動並響鈴。',
+      default: '通知：尚未允許。按下面的按鈕，並在跳出的視窗按「允許」。',
+      denied: '通知：已被封鎖。請在 Chrome 網址列左邊的圖示 → 權限／網站設定，把通知改成允許。',
+      unsupported: '通知：此瀏覽器不支援，背景時只能靠聲音。'
+    }[st];
+    $('notifBtn').hidden = st !== 'default';
+  }
+  function askNotify() {
+    if (notifState() !== 'default') return;
+    try { Promise.resolve(Notification.requestPermission()).then(renderNotif); } catch {}
+  }
+  function notifyAlarm(names) {
+    if (!swReg || notifState() !== 'granted') return;
+    const now = Date.now();
+    if (now - lastNotify < 5000) return;
+    lastNotify = now; notifOpen = true;
+    swReg.showNotification('⚠ 警報：' + names, {
+      body: '請回到面板，按住下方大按鈕 1.5 秒取消', tag: 'alarm', renotify: true, requireInteraction: true,
+      vibrate: [1000, 300, 1000, 300, 1000, 300, 1000], icon: 'icon-192.png', badge: 'icon-192.png'
+    }).catch(() => {});
+  }
+  function closeNotif() {
+    if (!notifOpen || !swReg) return;
+    notifOpen = false;
+    swReg.getNotifications({ tag: 'alarm' }).then(l => l.forEach(n => n.close())).catch(() => {});
+  }
+  $('notifBtn').addEventListener('click', askNotify);
 
   document.getElementById('testBtn').addEventListener('click', () => {
     unlockAudio();
     testing = true; startAlarm();
     setTimeout(() => { testing = false; tick(); }, 2000);
+  });
+
+  // 背景測試：8 秒後響 4 秒。按下後請馬上鎖螢幕或切到別的 App，看會不會響、會不會震動
+  $('bgTestBtn').addEventListener('click', () => {
+    unlockAudio(); askNotify();
+    testBgUntil = Date.now() + 16000;
+    keepEl.play().catch(() => {});
+    $('bgMsg').textContent = '測試中：8 秒後會響 4 秒。現在請鎖螢幕或切到別的 App。';
+    setTimeout(() => { testing = true; startAlarm(); if (document.hidden) notifyAlarm('背景測試'); }, 8000);
+    setTimeout(() => {
+      testing = false; stopAlarm(); closeNotif(); tick();
+      $('bgMsg').textContent = '測試結束。如果鎖螢幕時沒有響，代表這支手機的瀏覽器在背景把網頁停掉了。';
+    }, 12500);
   });
 
   // ---------- 螢幕常亮 ----------
@@ -525,7 +643,6 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (Object.keys(active).length) requestWakeLock();
-      if (ctx && ctx.state === 'suspended') ctx.resume();
       tick();
     }
   });
@@ -628,7 +745,7 @@
     lockSig = sig;
     const locked = ids.length > 0;
     for (const u of units) btnById[u.id].disabled = locked && !active[u.id];
-    ['testBtn', 'unlockBtn', 'clearBtn', 'qUnit', 'qType'].forEach(id => { $(id).disabled = locked; });
+    ['testBtn', 'bgTestBtn', 'notifBtn', 'unlockBtn', 'clearBtn', 'qUnit', 'qType'].forEach(id => { $(id).disabled = locked; });
     $('lockBadge').hidden = !locked;
     $('tabs').hidden = locked;               // 執行中：下方分頁換成大取消鈕，也不能切到別頁
     $('cancelBar').hidden = !locked;
@@ -638,6 +755,7 @@
 
   // ---------- 啟動 ----------
   renderDelay();
+  renderNotif();
   save(KEY_LOG, log);
   units.forEach(u => renderUnit(u.id));
   renderLog();
