@@ -25,12 +25,40 @@
   .tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
   .tools button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;font-size:14px;color:var(--ink)}
 
-  table.board{width:100%;border-collapse:separate;border-spacing:4px;table-layout:fixed}
-  table.board th{font-size:13px;color:var(--muted);font-weight:600;padding:4px 0}
-  table.board th.bldg{color:#fff;border-radius:8px;padding:6px 0;font-size:14px}
-  th.bA{background:#2563eb} th.bB{background:#7c3aed}
-  table.board td.floor{font-weight:700;text-align:center;font-size:14px;color:var(--muted);width:44px}
-  table.board col.fcol{width:44px}
+  [hidden]{display:none!important}
+  @media(max-width:480px){main{padding:8px 6px 40px}.card{padding:8px}}
+
+  /* 凍結窗格：表格自己捲動，表頭（棟／門號）固定在上方，樓層欄固定在左側 */
+  .boardwrap{overflow:auto;max-height:calc(100dvh - 150px);min-height:320px;border-radius:10px;
+    -webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid var(--line)}
+  table.board{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
+  table.board col.fcol{width:62px}
+  table.board th,table.board td.floor{background:var(--card);white-space:nowrap;text-align:center;padding:0}
+  table.board th{font-size:clamp(18px,6.4vw,26px);font-weight:700;color:var(--ink);height:46px;line-height:1.1;
+    position:sticky;z-index:2}
+  table.board thead tr:nth-child(1) th{top:0}
+  table.board thead tr:nth-child(2) th{top:46px;box-shadow:0 2px 0 var(--line)}
+  table.board th.bldg{color:#fff;border-right:3px solid var(--card)}
+  th.bA{background:#2563eb!important} th.bB{background:#7c3aed!important}
+  table.board th.corner{left:0;z-index:4}
+  table.board td.floor{position:sticky;left:0;z-index:1;font-weight:700;font-size:clamp(20px,7vw,28px);
+    color:var(--ink);box-shadow:2px 0 0 var(--line)}
+  table.board td.cell{padding:2px}
+
+  .setcard .cur{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .setcard .cur b{font-size:28px;font-variant-numeric:tabular-nums}
+  #lockState{font-size:14px;color:var(--muted)}
+  #editRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  #editRow input{width:78px;padding:10px 6px;font-size:22px;border:2px solid var(--run);border-radius:10px;text-align:center;color:var(--ink);background:#fff}
+  #editRow label{font-size:16px}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:11px 14px;font-size:15px;color:var(--ink)}
+  .btn.primary{background:var(--ok);color:#fff;border-color:var(--ok);font-weight:700}
+  #unlockBtn{position:relative;overflow:hidden;width:100%;min-height:52px;font-weight:700;font-size:16px;
+    -webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+  #unlockBtn .prog{position:absolute;left:0;top:0;bottom:0;width:0;background:#fde68a}
+  #unlockBtn.holding .prog{width:100%;transition:width 1.5s linear}
+  #unlockBtn .lbl{position:relative}
+  #setMsg{margin:8px 2px 0;font-size:13.5px;color:var(--muted);line-height:1.5}
   .unit{width:100%;min-height:54px;border:0;border-radius:10px;background:var(--idle);color:#fff;
     font-size:15px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;
     line-height:1.15;padding:4px 2px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
@@ -74,12 +102,24 @@
 
 <main>
   <section class="card">
-    <h2>住戶</h2>
-    <p class="hint">按一下＝執行（開始 1 分鐘倒數），再按一下＝取消。超過 1 分鐘未取消會發出最大音量警報與震動。請保持此頁面開啟在前景。</p>
+    <div class="boardwrap"><table class="board" id="board"></table></div>
+    <p class="hint" style="margin-top:10px">按一下＝執行（開始倒數），再按一下＝取消。<b class="dtxt"></b>內未取消，會發出最大音量警報與震動。請保持此頁面開啟在前景。</p>
     <div class="tools">
       <button id="testBtn" type="button">🔊 測試聲音／震動（2 秒）</button>
     </div>
-    <table class="board" id="board"></table>
+  </section>
+
+  <section class="card setcard">
+    <h2>警報等待時間</h2>
+    <div class="cur"><b id="delayShow"></b><span id="lockState"></span></div>
+    <div id="editRow" hidden>
+      <input id="dMin" type="number" inputmode="numeric" min="0" max="60" step="1" aria-label="分鐘"><label for="dMin">分</label>
+      <input id="dSec" type="number" inputmode="numeric" min="0" max="59" step="1" aria-label="秒"><label for="dSec">秒</label>
+      <button id="saveLock" class="btn primary" type="button">儲存並鎖定</button>
+      <button id="cancelEdit" class="btn" type="button">取消</button>
+    </div>
+    <button id="unlockBtn" class="btn" type="button"><span class="prog"></span><span class="lbl">🔒 按住 1.5 秒解鎖修改</span></button>
+    <p id="setMsg">鎖定時無法修改，避免誤觸。修改後只影響之後按下的執行，進行中的倒數不變。</p>
   </section>
 
   <section class="card">
@@ -112,7 +152,7 @@
     { b: 'B', doors: ['2-1', '2'] }
   ];
   const FLOORS = 13;
-  const DELAY = 60 * 1000;
+  const KEY_DELAY = 'unitPanel.delay.v1';
   const KEY_LOG = 'unitPanel.log.v1';
   const KEY_ACTIVE = 'unitPanel.active.v1';
   const TYPE_NAME = { start: '執行', cancel: '取消', alarm: '警報' };
@@ -141,6 +181,9 @@
   if (!log || log.date !== today()) log = { date: today(), events: [] };
   let active = load(KEY_ACTIVE) || {};   // id -> { t: 開始時間, alarmed: bool }
   for (const id of Object.keys(active)) if (!unitById[id]) delete active[id];
+  let delaySec = Number(load(KEY_DELAY));            // 警報等待秒數，預設 2 分鐘
+  if (!(delaySec >= 10 && delaySec <= 3600)) delaySec = 120;
+  for (const id of Object.keys(active)) if (!active[id].d) active[id].d = delaySec * 1000;
 
   function addEvent(id, type, ts = Date.now()) {
     if (log.date !== today()) log = { date: today(), events: [] };
@@ -153,15 +196,15 @@
   const board = document.getElementById('board');
   const btnById = {};
   (function buildBoard() {
-    let html = '<colgroup><col class="fcol">' + '<col>'.repeat(4) + '</colgroup><thead><tr><th></th>';
-    for (const { b, doors } of BUILDINGS) html += `<th class="bldg b${b}" colspan="${doors.length}">${b} 棟</th>`;
-    html += '</tr><tr><th>樓層</th>';
-    for (const { doors } of BUILDINGS) for (const d of doors) html += `<th>${d} 號</th>`;
+    let html = '<colgroup><col class="fcol">' + '<col>'.repeat(4) + '</colgroup><thead><tr><th class="corner"></th>';
+    for (const { b, doors } of BUILDINGS) html += `<th class="bldg b${b}" colspan="${doors.length}">${b}棟</th>`;
+    html += '</tr><tr><th class="corner">樓層</th>';
+    for (const { doors } of BUILDINGS) for (const d of doors) html += `<th>${d}號</th>`;
     html += '</tr></thead><tbody>';
     for (let f = FLOORS; f >= 1; f--) {
       html += `<tr><td class="floor">${f}F</td>`;
       for (const { b, doors } of BUILDINGS) for (const d of doors) {
-        html += `<td><button class="unit" type="button" data-id="${b}|${d}|${f}"></button></td>`;
+        html += `<td class="cell"><button class="unit" type="button" data-id="${b}|${d}|${f}"></button></td>`;
       }
       html += '</tr>';
     }
@@ -180,7 +223,7 @@
       btn.className = 'unit';
       btn.innerHTML = `執行${tag}`;
     } else {
-      const left = Math.max(0, DELAY - (now - a.t));
+      const left = Math.max(0, a.d - (now - a.t));
       if (left > 0) {
         const s = Math.ceil(left / 1000);
         btn.className = 'unit run';
@@ -198,7 +241,7 @@
       delete active[id];
       addEvent(id, 'cancel');
     } else {
-      active[id] = { t: Date.now(), alarmed: false };
+      active[id] = { t: Date.now(), d: delaySec * 1000, alarmed: false };
       addEvent(id, 'start');
       requestWakeLock();
     }
@@ -225,8 +268,8 @@
     let changed = false;
     for (const id of Object.keys(active)) {
       const a = active[id];
-      if (now - a.t >= DELAY) {
-        if (!a.alarmed) { a.alarmed = true; changed = true; addEvent(id, 'alarm', a.t + DELAY); }
+      if (now - a.t >= a.d) {
+        if (!a.alarmed) { a.alarmed = true; changed = true; addEvent(id, 'alarm', a.t + a.d); }
         alarming.push(id);
       }
       renderUnit(id, now);
@@ -373,7 +416,60 @@
     renderLog();
   });
 
+  // ---------- 警報等待時間（鎖定機制） ----------
+  const $ = id => document.getElementById(id);
+  const MIN_SEC = 10, MAX_SEC = 3600, HOLD_MS = 1500, AUTOLOCK_MS = 60000;
+  let unlocked = false, autoLock = null, holdT = null;
+  const fmtDur = s => `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
+
+  function renderDelay() {
+    $('delayShow').textContent = fmtDur(delaySec);
+    document.querySelectorAll('.dtxt').forEach(el => { el.textContent = fmtDur(delaySec); });
+    $('lockState').textContent = unlocked ? '🔓 已解鎖，修改後請儲存' : '🔒 已鎖定';
+    $('editRow').hidden = !unlocked;
+    $('unlockBtn').hidden = unlocked;
+  }
+  function setMsg(t) { $('setMsg').textContent = t; }
+  function unlock() {
+    unlocked = true;
+    $('dMin').value = Math.floor(delaySec / 60);
+    $('dSec').value = delaySec % 60;
+    setMsg('可修改分、秒（10 秒～60 分鐘）。按「儲存並鎖定」完成；1 分鐘沒操作會自動鎖回去，不儲存。');
+    clearTimeout(autoLock);
+    autoLock = setTimeout(() => lock('逾時，已自動鎖定，未儲存的修改已取消。'), AUTOLOCK_MS);
+    renderDelay();
+  }
+  function lock(msg) {
+    unlocked = false; clearTimeout(autoLock);
+    setMsg(msg || '鎖定時無法修改，避免誤觸。修改後只影響之後按下的執行，進行中的倒數不變。');
+    renderDelay();
+  }
+  $('saveLock').addEventListener('click', () => {
+    const m = parseInt($('dMin').value, 10) || 0, s = parseInt($('dSec').value, 10) || 0;
+    const total = m * 60 + s;
+    if (m < 0 || s < 0 || total < MIN_SEC || total > MAX_SEC) { setMsg('時間不正確，請輸入 10 秒～60 分鐘。'); return; }
+    delaySec = total; save(KEY_DELAY, delaySec);
+    lock(`已儲存為 ${fmtDur(total)}，並已鎖定。進行中的倒數不受影響。`);
+  });
+  $('cancelEdit').addEventListener('click', () => lock('已取消修改，並已鎖定。'));
+  ['dMin', 'dSec'].forEach(id => $(id).addEventListener('input', () => {   // 有操作就重新計時自動鎖定
+    clearTimeout(autoLock); autoLock = setTimeout(() => lock('逾時，已自動鎖定，未儲存的修改已取消。'), AUTOLOCK_MS);
+  }));
+
+  // 解鎖要「按住 1.5 秒」，輕輕碰到不會解開
+  const ub = $('unlockBtn');
+  function endHold() { if (holdT) { clearTimeout(holdT); holdT = null; } ub.classList.remove('holding'); }
+  ub.addEventListener('pointerdown', () => {
+    if (holdT) return;
+    ub.classList.add('holding');
+    holdT = setTimeout(() => { holdT = null; ub.classList.remove('holding'); unlock(); }, HOLD_MS);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => ub.addEventListener(ev, endHold));
+  ub.addEventListener('contextmenu', e => e.preventDefault());
+  ub.addEventListener('click', e => { if (e.detail === 0) unlock(); });   // 鍵盤操作
+
   // ---------- 啟動 ----------
+  renderDelay();
   save(KEY_LOG, log);
   units.forEach(u => renderUnit(u.id));
   renderLog();
