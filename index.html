@@ -38,7 +38,8 @@
   .unit:disabled{opacity:.28;pointer-events:none}
   .unit{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
   .unit .cd:empty{display:none}
-  .unit.run .lb,.unit.alarm .lb{font-size:14px}
+  .unit .lb{white-space:nowrap}
+  .unit.run .lb,.unit.alarm .lb{font-size:calc(var(--fs,15px) - 1px)}
   #lockBadge{font-size:13px;background:#f59e0b;color:#1f2937;border-radius:999px;padding:2px 9px;margin-left:8px;
     font-weight:700;vertical-align:middle;white-space:nowrap}
   @media(max-width:480px){.card{padding:10px}}
@@ -75,11 +76,10 @@
   #unlockBtn .lbl{position:relative}
   #setMsg{margin:8px 2px 0;font-size:13.5px;color:var(--muted);line-height:1.5}
   .unit{width:100%;height:calc(var(--rowh,54px) - 4px);border:0;border-radius:10px;background:var(--idle);color:#fff;
-    font-size:15px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    font-size:var(--fs,15px);font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;
     line-height:1.15;padding:0 2px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-  .unit small{font-size:11px;font-weight:500;opacity:.85}
-  .tight .unit small{display:none}
-  .unit .cd{font-size:13px;font-variant-numeric:tabular-nums}
+  .unit small{font-size:calc(var(--fs,15px) * .72);font-weight:500;opacity:.85}
+  .unit .cd{font-size:calc(var(--fs,15px) - 1px);font-variant-numeric:tabular-nums}
   .unit.run{background:var(--run)}
   .unit.alarm{background:var(--alarm);animation:blink .5s steps(2) infinite}
   .unit:active{transform:scale(.96)}
@@ -102,6 +102,9 @@
   .tag.start{background:var(--run)} .tag.cancel{background:var(--ok)} .tag.alarm{background:var(--alarm)}
   .empty{text-align:center;color:var(--muted);padding:18px 0;font-size:14px}
   .danger{color:var(--alarm)!important;border-color:#fecaca!important}
+  .seg{display:flex;gap:8px}
+  .seg button{flex:1;min-height:52px;border:2px solid var(--line);border-radius:12px;background:#fff;font-size:17px;font-weight:700;color:var(--ink)}
+  .seg button.on{border-color:#1d4ed8;background:#dbeafe;color:#1d4ed8}
   .how{margin:0 0 12px;padding-left:20px;line-height:1.75;font-size:14.5px}
 
   /* 下方：平常是三個分頁；有一戶執行中時，換成「大取消鈕」 */
@@ -173,6 +176,16 @@
     <button id="unlockBtn" class="btn" type="button"><span class="prog"></span><span class="lbl">🔒 按住 1.5 秒解鎖修改</span></button>
     <p id="setMsg">鎖定時無法修改，避免誤觸。修改後只影響之後按下的執行，進行中的倒數不變。</p>
   </section>
+
+    <section class="card">
+      <h2>格子大小</h2>
+      <div class="seg" id="sizeSeg">
+        <button type="button" data-s="m">標準</button>
+        <button type="button" data-s="l">大</button>
+        <button type="button" data-s="xl">特大</button>
+      </div>
+      <p class="hint" style="margin:8px 2px 0">格子越大，表格越長，上下滑動時上方表頭與左側樓層仍固定。</p>
+    </section>
 
     <section class="card">
       <h2>使用說明</h2>
@@ -293,7 +306,7 @@
     let cls = 'unit', lb = '執行', cd = '';
     if (a) {
       const left = Math.max(0, a.d - (now - a.t));
-      lb = '長按取消';
+      lb = '執行中';
       if (left > 0) { const s = Math.ceil(left / 1000); cls = 'unit run'; cd = `${Math.floor(s / 60)}:${pad(s % 60)}`; }
       else { cls = 'unit alarm'; cd = '警報中'; }
     }
@@ -426,18 +439,20 @@
   }
   document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showView(b.dataset.v)));
 
-  // ---------- 依螢幕高度自動調整列高：能一次看完 13 層就不用捲動 ----------
-  const wrap = document.querySelector('.boardwrap');
-  const HEAD_H = 84;   // 兩列表頭
-  function fitRows() {
-    const h = wrap.clientHeight;
-    if (!h) return;
-    const r = Math.max(44, Math.min(60, Math.floor((h - 2 - HEAD_H) / FLOORS)));
-    board.style.setProperty('--rowh', r + 'px');
-    board.classList.toggle('tight', r < 54);
+  // ---------- 格子大小（標準／大／特大）：表格可在框內上下滑，表頭與樓層欄固定 ----------
+  const KEY_SIZE = 'unitPanel.size.v1';
+  const SIZES = { m: { h: 60, f: 17 }, l: { h: 78, f: 20 }, xl: { h: 100, f: 24 } };
+  let sizeKey = load(KEY_SIZE);
+  if (!SIZES[sizeKey]) sizeKey = 'l';
+  function applySize() {
+    board.style.setProperty('--rowh', SIZES[sizeKey].h + 'px');
+    board.style.setProperty('--fs', SIZES[sizeKey].f + 'px');
+    document.querySelectorAll('#sizeSeg button').forEach(b => b.classList.toggle('on', b.dataset.s === sizeKey));
   }
-  const fitObs = new ResizeObserver(fitRows);
-  fitObs.observe(wrap);
+  document.querySelectorAll('#sizeSeg button').forEach(b => b.addEventListener('click', () => {
+    sizeKey = b.dataset.s; save(KEY_SIZE, sizeKey); applySize();
+  }));
+  applySize();
 
   // ---------- 聲音 ----------
   let ctx = null, nodes = null, vibTimer = null, testing = false;
