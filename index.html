@@ -14,11 +14,19 @@
   html,body{margin:0;background:var(--bg);color:var(--ink);
     font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
     -webkit-tap-highlight-color:transparent}
-  header{position:sticky;top:0;z-index:5;background:#1f2937;color:#fff;
+  html,body{height:100%;overflow:hidden}
+  body{height:100vh;height:100dvh;display:flex;flex-direction:column}
+  header{position:relative;flex:none;z-index:5;background:#1f2937;color:#fff;
     padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
   header h1{font-size:18px;margin:0;font-weight:700}
   #clock{font-variant-numeric:tabular-nums;font-size:14px;opacity:.9;text-align:right}
-  main{max-width:760px;margin:0 auto;padding:12px 10px 40px}
+  /* 整個畫面固定不捲動：上方標題＋表頭永遠在，只有表格內容在框內捲動；紀錄／設定用下方分頁切換 */
+  #views{flex:1 1 0;min-height:0;position:relative}
+  .view{position:absolute;inset:0;display:none;overflow:auto;padding:8px 6px 16px;-webkit-overflow-scrolling:touch}
+  .view.on{display:block}
+  #vBoard{padding-bottom:6px}
+  #vBoard.on{display:flex;flex-direction:column;overflow:hidden}
+  .view>*{width:100%;max-width:760px;margin-left:auto;margin-right:auto}
   .card{background:var(--card);border-radius:14px;padding:12px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
   .card h2{font-size:16px;margin:2px 2px 10px}
   .hint{font-size:12.5px;color:var(--muted);margin:0 2px 10px;line-height:1.5}
@@ -31,22 +39,20 @@
   .unit{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
   .unit .cd:empty{display:none}
   .unit.run .lb,.unit.alarm .lb{font-size:14px}
-  #lockNote{background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:10px;padding:8px 10px;
-    font-size:14px;font-weight:700;margin-bottom:8px;line-height:1.4}
   #lockBadge{font-size:13px;background:#f59e0b;color:#1f2937;border-radius:999px;padding:2px 9px;margin-left:8px;
     font-weight:700;vertical-align:middle;white-space:nowrap}
-  @media(max-width:480px){main{padding:8px 6px 40px}.card{padding:8px}}
+  @media(max-width:480px){.card{padding:10px}}
 
   /* 凍結窗格：表格自己捲動，表頭（棟／門號）固定在上方，樓層欄固定在左側 */
-  .boardwrap{overflow:auto;max-height:calc(100dvh - 150px);min-height:320px;border-radius:10px;
+  .boardwrap{flex:1 1 0;min-height:0;overflow:auto;border-radius:10px;
     -webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid var(--line)}
   table.board{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
   table.board col.fcol{width:62px}
   table.board th,table.board td.floor{background:var(--card);white-space:nowrap;text-align:center;padding:0}
-  table.board th{font-size:clamp(18px,6.4vw,26px);font-weight:700;color:var(--ink);height:46px;line-height:1.1;
+  table.board th{font-size:clamp(18px,6.4vw,26px);font-weight:700;color:var(--ink);height:42px;line-height:1.1;
     position:sticky;z-index:2}
   table.board thead tr:nth-child(1) th{top:0}
-  table.board thead tr:nth-child(2) th{top:46px;box-shadow:0 2px 0 var(--line)}
+  table.board thead tr:nth-child(2) th{top:42px;box-shadow:0 2px 0 var(--line)}
   table.board th.bldg{color:#fff;border-right:3px solid var(--card)}
   th.bA{background:#2563eb!important} th.bB{background:#7c3aed!important}
   table.board th.corner{left:0;z-index:4}
@@ -68,20 +74,20 @@
   #unlockBtn.holding .prog{width:100%;transition:width 1.5s linear}
   #unlockBtn .lbl{position:relative}
   #setMsg{margin:8px 2px 0;font-size:13.5px;color:var(--muted);line-height:1.5}
-  .unit{width:100%;min-height:54px;border:0;border-radius:10px;background:var(--idle);color:#fff;
+  .unit{width:100%;height:calc(var(--rowh,54px) - 4px);border:0;border-radius:10px;background:var(--idle);color:#fff;
     font-size:15px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;
-    line-height:1.15;padding:4px 2px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+    line-height:1.15;padding:0 2px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
   .unit small{font-size:11px;font-weight:500;opacity:.85}
+  .tight .unit small{display:none}
   .unit .cd{font-size:13px;font-variant-numeric:tabular-nums}
   .unit.run{background:var(--run)}
   .unit.alarm{background:var(--alarm);animation:blink .5s steps(2) infinite}
   .unit:active{transform:scale(.96)}
   @keyframes blink{50%{background:#7f1d1d}}
 
-  #alarmBar{position:sticky;top:52px;z-index:6;background:var(--alarm);color:#fff;padding:10px 14px;
+  #alarmBar{flex:none;z-index:6;background:var(--alarm);color:#fff;padding:10px 14px;
     font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px;animation:blink .5s steps(2) infinite}
   #alarmBar[hidden]{display:none}
-  #alarmBar button{background:#fff;color:var(--alarm);border:0;border-radius:8px;padding:8px 12px;font-weight:700;font-size:14px;flex-shrink:0}
   #flash{position:fixed;inset:0;pointer-events:none;z-index:4;background:rgba(220,38,38,.25);display:none;animation:flash .5s steps(2) infinite}
   @keyframes flash{50%{opacity:0}}
 
@@ -96,10 +102,23 @@
   .tag.start{background:var(--run)} .tag.cancel{background:var(--ok)} .tag.alarm{background:var(--alarm)}
   .empty{text-align:center;color:var(--muted);padding:18px 0;font-size:14px}
   .danger{color:var(--alarm)!important;border-color:#fecaca!important}
+  .how{margin:0 0 12px;padding-left:20px;line-height:1.75;font-size:14.5px}
+
+  /* 下方：平常是三個分頁；有一戶執行中時，換成「大取消鈕」 */
+  #bottom{flex:none;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+  #tabs{display:flex}
+  #tabs button{flex:1;min-height:58px;border:0;border-top:3px solid transparent;background:#fff;font-size:18px;font-weight:700;color:var(--muted)}
+  #tabs button.on{color:#1d4ed8;border-top-color:#1d4ed8}
+  #cancelBar{padding:8px 10px 10px;background:#fff7ed}
+  #cancelBar.alarm{background:#fee2e2}
+  .cbInfo{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 2px 6px;font-size:18px;font-weight:700}
+  .cbInfo span{font-size:26px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #bigCancel{width:100%;min-height:76px;border:0;border-radius:14px;background:var(--run);color:#fff;font-size:21px;font-weight:800;
+    -webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+  #cancelBar.alarm #bigCancel{background:var(--alarm)}
   /* 長按進度（要放在最後，才不會被前面的 background 簡寫蓋掉） */
   .unit.run,.unit.alarm{background-image:linear-gradient(to right,rgba(255,255,255,.5) var(--p,0%),transparent var(--p,0%))}
-  #alarmBar button{background-image:linear-gradient(to right,#fca5a5 var(--p,0%),transparent var(--p,0%));
-    -webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+  #bigCancel{background-image:linear-gradient(to right,rgba(255,255,255,.5) var(--p,0%),transparent var(--p,0%))}
 </style>
 </head>
 <body>
@@ -109,33 +128,16 @@
 </header>
 <div id="alarmBar" hidden>
   <span>⚠ 警報：<span id="alarmList"></span></span>
-  <button id="stopAll" type="button">長按全部取消</button>
+  <span>請按住下方大按鈕取消</span>
 </div>
 <div id="flash"></div>
 
-<main>
-  <section class="card">
-    <div id="lockNote" hidden>🔒 面板已鎖定：只有執行中那一戶可以「長按 1.5 秒」取消，取消後才會解鎖。</div>
+<div id="views">
+  <section class="view on" id="vBoard">
     <div class="boardwrap"><table class="board" id="board"></table></div>
-    <p class="hint" style="margin-top:10px">輕點＝執行（開始倒數，並鎖住整個面板防誤觸）；要取消，請在執行中那一格「長按 1.5 秒」，取消後才解鎖。<b class="dtxt"></b>內未取消，會發出最大音量警報與震動。請保持此頁面開啟在前景。</p>
-    <div class="tools">
-      <button id="testBtn" type="button">🔊 測試聲音／震動（2 秒）</button>
-    </div>
   </section>
 
-  <section class="card setcard">
-    <h2>警報等待時間</h2>
-    <div class="cur"><b id="delayShow"></b><span id="lockState"></span></div>
-    <div id="editRow" hidden>
-      <input id="dMin" type="number" inputmode="numeric" min="0" max="60" step="1" aria-label="分鐘"><label for="dMin">分</label>
-      <input id="dSec" type="number" inputmode="numeric" min="0" max="59" step="1" aria-label="秒"><label for="dSec">秒</label>
-      <button id="saveLock" class="btn primary" type="button">儲存並鎖定</button>
-      <button id="cancelEdit" class="btn" type="button">取消</button>
-    </div>
-    <button id="unlockBtn" class="btn" type="button"><span class="prog"></span><span class="lbl">🔒 按住 1.5 秒解鎖修改</span></button>
-    <p id="setMsg">鎖定時無法修改，避免誤觸。修改後只影響之後按下的執行，進行中的倒數不變。</p>
-  </section>
-
+  <section class="view" id="vLog">
   <section class="card">
     <h2>今日紀錄查詢</h2>
     <div class="q">
@@ -156,7 +158,48 @@
       <button id="clearBtn" class="danger" type="button">清除今日紀錄</button>
     </div>
   </section>
-</main>
+  </section>
+
+  <section class="view" id="vSet">
+  <section class="card setcard">
+    <h2>警報等待時間</h2>
+    <div class="cur"><b id="delayShow"></b><span id="lockState"></span></div>
+    <div id="editRow" hidden>
+      <input id="dMin" type="number" inputmode="numeric" min="0" max="60" step="1" aria-label="分鐘"><label for="dMin">分</label>
+      <input id="dSec" type="number" inputmode="numeric" min="0" max="59" step="1" aria-label="秒"><label for="dSec">秒</label>
+      <button id="saveLock" class="btn primary" type="button">儲存並鎖定</button>
+      <button id="cancelEdit" class="btn" type="button">取消</button>
+    </div>
+    <button id="unlockBtn" class="btn" type="button"><span class="prog"></span><span class="lbl">🔒 按住 1.5 秒解鎖修改</span></button>
+    <p id="setMsg">鎖定時無法修改，避免誤觸。修改後只影響之後按下的執行，進行中的倒數不變。</p>
+  </section>
+
+    <section class="card">
+      <h2>使用說明</h2>
+      <ul class="how">
+        <li>輕點住戶格子＝<b>執行</b>，開始倒數，整個面板鎖住。</li>
+        <li>要取消：<b>按住畫面下方的大按鈕 1.5 秒</b>（在該戶格子上長按也可以）。</li>
+        <li><b class="dtxt"></b>內未取消，會發出最大音量警報與震動。</li>
+        <li>請保持此頁面開啟在前景，並把手機音量調到最大。</li>
+      </ul>
+      <div class="tools">
+        <button id="testBtn" type="button">🔊 測試聲音／震動（2 秒）</button>
+      </div>
+    </section>
+  </section>
+</div>
+
+<div id="bottom">
+  <nav id="tabs">
+    <button type="button" class="on" data-v="vBoard">住戶</button>
+    <button type="button" data-v="vLog">紀錄</button>
+    <button type="button" data-v="vSet">設定</button>
+  </nav>
+  <div id="cancelBar" class="run" hidden>
+    <div class="cbInfo"><b id="cbWho"></b><span id="cbTime"></span></div>
+    <button id="bigCancel" type="button"><span id="cbLbl">👆 按住 1.5 秒取消</span></button>
+  </div>
+</div>
 
 <script>
 (() => {
@@ -171,6 +214,7 @@
   const KEY_LOG = 'unitPanel.log.v1';
   const KEY_ACTIVE = 'unitPanel.active.v1';
   const TYPE_NAME = { start: '執行', cancel: '取消', alarm: '警報' };
+  const $ = id => document.getElementById(id);
 
   // ---------- 資料 ----------
   const units = [];          // 依表格順序
@@ -219,7 +263,7 @@
     for (let f = FLOORS; f >= 1; f--) {
       html += `<tr><td class="floor">${f}F</td>`;
       for (const { b, doors } of BUILDINGS) for (const d of doors) {
-        html += `<td class="cell"><button class="unit" type="button" data-id="${b}|${d}|${f}"><span class="lb"></span><span class="cd"></span><small></small></button></td>`;
+        html += `<td class="cell"><button class="unit" type="button" data-id="${b}|${d}|${f}" aria-label="${b}棟${d}號${f}樓"><span class="lb"></span><span class="cd"></span><small></small></button></td>`;
       }
       html += '</tr>';
     }
@@ -305,12 +349,11 @@
   }
 
   let noteTimer = null;
-  const NOTE_TEXT = '🔒 面板已鎖定：只有執行中那一戶可以「長按 1.5 秒」取消，取消後才會解鎖。';
-  function nudge() {
-    const n = document.getElementById('lockNote');
-    n.textContent = '👆 輕點無效（防誤觸）。請在該戶的格子上「長按 1.5 秒」才會取消。';
+  const CB_TEXT = '👆 按住 1.5 秒取消';
+  function nudge() {   // 輕點無效時提示：要「按住不放」
+    $('cbLbl').textContent = '👆 輕點無效，請按住不放直到填滿';
     clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => { n.textContent = NOTE_TEXT; }, 2500);
+    noteTimer = setTimeout(() => { $('cbLbl').textContent = CB_TEXT; }, 2500);
   }
 
   // ---------- 主迴圈 ----------
@@ -340,6 +383,7 @@
     if (changed) save(KEY_ACTIVE, active);
 
     applyPanelLock();
+    renderCancelBar(now);
 
     if (alarming.length) {
       alarmList.textContent = alarming.map(id => unitById[id].label).join('、');
@@ -351,16 +395,49 @@
     }
   }
 
-  function stopAllAlarmed() {
-    for (const id of Object.keys(active)) {
-      if (active[id].alarmed) { delete active[id]; addEvent(id, 'cancel'); renderUnit(id); }
-    }
+  // 下方大取消鈕：按住 1.5 秒，取消所有執行中的住戶（正常情況只會有一戶）
+  function cancelAll() {
+    const ids = Object.keys(active);
+    if (!ids.length) return;
+    for (const id of ids) { delete active[id]; addEvent(id, 'cancel'); renderUnit(id); }
     save(KEY_ACTIVE, active);
     tick();
   }
-  const stopBtn = document.getElementById('stopAll');
-  attachHold(stopBtn, { onProgress: p => stopBtn.style.setProperty('--p', (p * 100) + '%'), onDone: stopAllAlarmed });
-  stopBtn.addEventListener('click', e => { if (e.detail === 0) stopAllAlarmed(); });   // 鍵盤操作
+  const bigCancel = $('bigCancel');
+  attachHold(bigCancel, { onProgress: p => bigCancel.style.setProperty('--p', (p * 100) + '%'), onDone: cancelAll });
+  bigCancel.addEventListener('click', e => { if (e.detail === 0) cancelAll(); else nudge(); });
+
+  function renderCancelBar(now) {
+    const ids = Object.keys(active).sort((a, b) => active[a].t - active[b].t);
+    if (!ids.length) return;
+    const a = active[ids[0]], left = a.d - (now - a.t);
+    const who = unitById[ids[0]].label + (ids.length > 1 ? `（共 ${ids.length} 戶）` : '');
+    const tm = left > 0 ? `${Math.floor(Math.ceil(left / 1000) / 60)}:${pad(Math.ceil(left / 1000) % 60)}` : '警報中';
+    const cls = left > 0 ? 'run' : 'alarm';
+    if ($('cbWho').textContent !== who) $('cbWho').textContent = who;
+    if ($('cbTime').textContent !== tm) $('cbTime').textContent = tm;
+    if ($('cancelBar').className !== cls) $('cancelBar').className = cls;
+  }
+
+  // ---------- 分頁 ----------
+  function showView(id) {
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id));
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === id));
+  }
+  document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showView(b.dataset.v)));
+
+  // ---------- 依螢幕高度自動調整列高：能一次看完 13 層就不用捲動 ----------
+  const wrap = document.querySelector('.boardwrap');
+  const HEAD_H = 84;   // 兩列表頭
+  function fitRows() {
+    const h = wrap.clientHeight;
+    if (!h) return;
+    const r = Math.max(44, Math.min(60, Math.floor((h - 2 - HEAD_H) / FLOORS)));
+    board.style.setProperty('--rowh', r + 'px');
+    board.classList.toggle('tight', r < 54);
+  }
+  const fitObs = new ResizeObserver(fitRows);
+  fitObs.observe(wrap);
 
   // ---------- 聲音 ----------
   let ctx = null, nodes = null, vibTimer = null, testing = false;
@@ -485,7 +562,6 @@
   });
 
   // ---------- 警報等待時間（鎖定機制） ----------
-  const $ = id => document.getElementById(id);
   const MIN_SEC = 10, MAX_SEC = 3600, AUTOLOCK_MS = 60000;
   let unlocked = false, autoLock = null;
   const fmtDur = s => `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
@@ -538,8 +614,10 @@
     const locked = ids.length > 0;
     for (const u of units) btnById[u.id].disabled = locked && !active[u.id];
     ['testBtn', 'unlockBtn', 'clearBtn', 'qUnit', 'qType'].forEach(id => { $(id).disabled = locked; });
-    $('lockNote').hidden = !locked;
     $('lockBadge').hidden = !locked;
+    $('tabs').hidden = locked;               // 執行中：下方分頁換成大取消鈕，也不能切到別頁
+    $('cancelBar').hidden = !locked;
+    if (locked) showView('vBoard');
     if (locked && unlocked) lock('已執行，時間設定已自動鎖定。');
   }
 
