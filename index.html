@@ -28,6 +28,9 @@
   [hidden]{display:none!important}
   button:disabled{opacity:.4}
   .unit:disabled{opacity:.28;pointer-events:none}
+  .unit{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  .unit .cd:empty{display:none}
+  .unit.run .lb,.unit.alarm .lb{font-size:14px}
   #lockNote{background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:10px;padding:8px 10px;
     font-size:14px;font-weight:700;margin-bottom:8px;line-height:1.4}
   #lockBadge{font-size:13px;background:#f59e0b;color:#1f2937;border-radius:999px;padding:2px 9px;margin-left:8px;
@@ -93,6 +96,10 @@
   .tag.start{background:var(--run)} .tag.cancel{background:var(--ok)} .tag.alarm{background:var(--alarm)}
   .empty{text-align:center;color:var(--muted);padding:18px 0;font-size:14px}
   .danger{color:var(--alarm)!important;border-color:#fecaca!important}
+  /* 長按進度（要放在最後，才不會被前面的 background 簡寫蓋掉） */
+  .unit.run,.unit.alarm{background-image:linear-gradient(to right,rgba(255,255,255,.5) var(--p,0%),transparent var(--p,0%))}
+  #alarmBar button{background-image:linear-gradient(to right,#fca5a5 var(--p,0%),transparent var(--p,0%));
+    -webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 </style>
 </head>
 <body>
@@ -102,15 +109,15 @@
 </header>
 <div id="alarmBar" hidden>
   <span>⚠ 警報：<span id="alarmList"></span></span>
-  <button id="stopAll" type="button">全部取消</button>
+  <button id="stopAll" type="button">長按全部取消</button>
 </div>
 <div id="flash"></div>
 
 <main>
   <section class="card">
-    <div id="lockNote" hidden>🔒 面板已鎖定：只有執行中那一戶的「取消」可以按，按取消後才會解鎖。</div>
+    <div id="lockNote" hidden>🔒 面板已鎖定：只有執行中那一戶可以「長按 1.5 秒」取消，取消後才會解鎖。</div>
     <div class="boardwrap"><table class="board" id="board"></table></div>
-    <p class="hint" style="margin-top:10px">按一下＝執行（開始倒數，並鎖住整個面板防誤觸），再按該戶的「取消」＝取消並解鎖。<b class="dtxt"></b>內未取消，會發出最大音量警報與震動。請保持此頁面開啟在前景。</p>
+    <p class="hint" style="margin-top:10px">輕點＝執行（開始倒數，並鎖住整個面板防誤觸）；要取消，請在執行中那一格「長按 1.5 秒」，取消後才解鎖。<b class="dtxt"></b>內未取消，會發出最大音量警報與震動。請保持此頁面開啟在前景。</p>
     <div class="tools">
       <button id="testBtn" type="button">🔊 測試聲音／震動（2 秒）</button>
     </div>
@@ -159,6 +166,7 @@
     { b: 'B', doors: ['2-1', '2'] }
   ];
   const FLOORS = 13;
+  const HOLD_MS = 1500;                       // 長按多久才算數（取消／解鎖設定／全部取消）
   const KEY_DELAY = 'unitPanel.delay.v1';
   const KEY_LOG = 'unitPanel.log.v1';
   const KEY_ACTIVE = 'unitPanel.active.v1';
@@ -211,51 +219,98 @@
     for (let f = FLOORS; f >= 1; f--) {
       html += `<tr><td class="floor">${f}F</td>`;
       for (const { b, doors } of BUILDINGS) for (const d of doors) {
-        html += `<td class="cell"><button class="unit" type="button" data-id="${b}|${d}|${f}"></button></td>`;
+        html += `<td class="cell"><button class="unit" type="button" data-id="${b}|${d}|${f}"><span class="lb"></span><span class="cd"></span><small></small></button></td>`;
       }
       html += '</tr>';
     }
     board.innerHTML = html + '</tbody>';
     board.querySelectorAll('.unit').forEach(btn => { btnById[btn.dataset.id] = btn; });
+    // 輕點：閒置的格子＝執行；執行中的格子輕點無效（只提示），要「長按」才取消
     board.addEventListener('click', e => {
       const btn = e.target.closest('.unit');
-      if (btn) press(btn.dataset.id);
+      if (!btn) return;
+      const id = btn.dataset.id;
+      if (!active[id]) startUnit(id);
+      else if (e.detail === 0) cancelUnit(id);   // 鍵盤操作
+      else nudge();
     });
+    for (const u of units) {
+      const btn = btnById[u.id];
+      attachHold(btn, {
+        enabled: () => !!active[u.id],
+        onProgress: p => btn.style.setProperty('--p', (p * 100) + '%'),
+        onDone: () => cancelUnit(u.id)
+      });
+    }
   })();
 
   function renderUnit(id, now = Date.now()) {
     const u = unitById[id], btn = btnById[id], a = active[id];
-    const tag = `<small>${u.b}-${u.door} ${u.floor}F</small>`;
-    if (!a) {
-      btn.className = 'unit';
-      btn.innerHTML = `執行${tag}`;
-    } else {
+    let cls = 'unit', lb = '執行', cd = '';
+    if (a) {
       const left = Math.max(0, a.d - (now - a.t));
-      if (left > 0) {
-        const s = Math.ceil(left / 1000);
-        btn.className = 'unit run';
-        btn.innerHTML = `取消<span class="cd">${Math.floor(s / 60)}:${pad(s % 60)}</span>${tag}`;
-      } else {
-        btn.className = 'unit alarm';
-        btn.innerHTML = `取消<span class="cd">警報中</span>${tag}`;
-      }
+      lb = '長按取消';
+      if (left > 0) { const s = Math.ceil(left / 1000); cls = 'unit run'; cd = `${Math.floor(s / 60)}:${pad(s % 60)}`; }
+      else { cls = 'unit alarm'; cd = '警報中'; }
     }
+    if (btn.className !== cls) btn.className = cls;
+    const [elL, elC, elT] = btn.children;       // 只改文字，不重建元素，長按時手指底下的元素才不會被換掉
+    if (elL.textContent !== lb) elL.textContent = lb;
+    if (elC.textContent !== cd) elC.textContent = cd;
+    const tg = `${u.b}-${u.door} ${u.floor}F`;
+    if (elT.textContent !== tg) elT.textContent = tg;
   }
 
-  function press(id) {
+  function startUnit(id) {
     unlockAudio();
-    if (!active[id] && Object.keys(active).length) return;   // 面板鎖定中：只有執行中的那戶能按
-    if (active[id]) {
-      delete active[id];
-      addEvent(id, 'cancel');
-    } else {
-      active[id] = { t: Date.now(), d: delaySec * 1000, alarmed: false };
-      addEvent(id, 'start');
-      requestWakeLock();
-    }
+    if (Object.keys(active).length) return;   // 面板鎖定中：已有一戶在執行
+    active[id] = { t: Date.now(), d: delaySec * 1000, alarmed: false };
+    addEvent(id, 'start');
+    requestWakeLock();
     save(KEY_ACTIVE, active);
     renderUnit(id);
     tick();
+  }
+
+  function cancelUnit(id) {
+    if (!active[id]) return;
+    delete active[id];
+    addEvent(id, 'cancel');
+    save(KEY_ACTIVE, active);
+    renderUnit(id);
+    tick();
+  }
+
+  // 長按確認：按住 HOLD_MS 才觸發，中途放開／滑開／捲動就取消；成功後吃掉放手時的那一下 click，避免又被當成「執行」
+  function attachHold(el, { ms = HOLD_MS, enabled = () => true, onProgress, onDone }) {
+    let t = null, raf = 0, t0 = 0, noClick = false;
+    const stop = () => {
+      clearTimeout(t); t = null; cancelAnimationFrame(raf); raf = 0;
+      el.classList.remove('holding');
+      if (onProgress) onProgress(0);
+    };
+    const frame = () => { if (onProgress) onProgress(Math.min(1, (Date.now() - t0) / ms)); raf = requestAnimationFrame(frame); };
+    el.addEventListener('pointerdown', () => {
+      noClick = false;
+      if (t || el.disabled || !enabled()) return;
+      t0 = Date.now(); el.classList.add('holding'); frame();
+      t = setTimeout(() => {
+        stop(); noClick = true; setTimeout(() => { noClick = false; }, 600);
+        onDone();
+      }, ms);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, () => { if (t) stop(); }));
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('click', e => { if (noClick) { noClick = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  }
+
+  let noteTimer = null;
+  const NOTE_TEXT = '🔒 面板已鎖定：只有執行中那一戶可以「長按 1.5 秒」取消，取消後才會解鎖。';
+  function nudge() {
+    const n = document.getElementById('lockNote');
+    n.textContent = '👆 輕點無效（防誤觸）。請在該戶的格子上「長按 1.5 秒」才會取消。';
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { n.textContent = NOTE_TEXT; }, 2500);
   }
 
   // ---------- 主迴圈 ----------
@@ -296,13 +351,16 @@
     }
   }
 
-  document.getElementById('stopAll').addEventListener('click', () => {
+  function stopAllAlarmed() {
     for (const id of Object.keys(active)) {
       if (active[id].alarmed) { delete active[id]; addEvent(id, 'cancel'); renderUnit(id); }
     }
     save(KEY_ACTIVE, active);
     tick();
-  });
+  }
+  const stopBtn = document.getElementById('stopAll');
+  attachHold(stopBtn, { onProgress: p => stopBtn.style.setProperty('--p', (p * 100) + '%'), onDone: stopAllAlarmed });
+  stopBtn.addEventListener('click', e => { if (e.detail === 0) stopAllAlarmed(); });   // 鍵盤操作
 
   // ---------- 聲音 ----------
   let ctx = null, nodes = null, vibTimer = null, testing = false;
@@ -428,8 +486,8 @@
 
   // ---------- 警報等待時間（鎖定機制） ----------
   const $ = id => document.getElementById(id);
-  const MIN_SEC = 10, MAX_SEC = 3600, HOLD_MS = 1500, AUTOLOCK_MS = 60000;
-  let unlocked = false, autoLock = null, holdT = null;
+  const MIN_SEC = 10, MAX_SEC = 3600, AUTOLOCK_MS = 60000;
+  let unlocked = false, autoLock = null;
   const fmtDur = s => `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
 
   function renderDelay() {
@@ -468,14 +526,7 @@
 
   // 解鎖要「按住 1.5 秒」，輕輕碰到不會解開
   const ub = $('unlockBtn');
-  function endHold() { if (holdT) { clearTimeout(holdT); holdT = null; } ub.classList.remove('holding'); }
-  ub.addEventListener('pointerdown', () => {
-    if (holdT || ub.disabled) return;
-    ub.classList.add('holding');
-    holdT = setTimeout(() => { holdT = null; ub.classList.remove('holding'); unlock(); }, HOLD_MS);
-  });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => ub.addEventListener(ev, endHold));
-  ub.addEventListener('contextmenu', e => e.preventDefault());
+  attachHold(ub, { onDone: unlock });
   ub.addEventListener('click', e => { if (e.detail === 0) unlock(); });   // 鍵盤操作
 
   // ---------- 面板鎖定：有一戶在執行中，就鎖住其他所有操作，按取消才解鎖 ----------
