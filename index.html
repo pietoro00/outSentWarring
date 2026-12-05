@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2937">
+<title>住戶執行面板</title>
+<style>
+  :root{
+    --bg:#f3f4f6; --card:#ffffff; --ink:#111827; --muted:#6b7280; --line:#e5e7eb;
+    --idle:#374151; --run:#d97706; --alarm:#dc2626; --ok:#059669;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
+    -webkit-tap-highlight-color:transparent}
+  header{position:sticky;top:0;z-index:5;background:#1f2937;color:#fff;
+    padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  header h1{font-size:18px;margin:0;font-weight:700}
+  #clock{font-variant-numeric:tabular-nums;font-size:14px;opacity:.9;text-align:right}
+  main{max-width:760px;margin:0 auto;padding:12px 10px 40px}
+  .card{background:var(--card);border-radius:14px;padding:12px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+  .card h2{font-size:16px;margin:2px 2px 10px}
+  .hint{font-size:12.5px;color:var(--muted);margin:0 2px 10px;line-height:1.5}
+  .tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .tools button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;font-size:14px;color:var(--ink)}
+
+  table.board{width:100%;border-collapse:separate;border-spacing:4px;table-layout:fixed}
+  table.board th{font-size:13px;color:var(--muted);font-weight:600;padding:4px 0}
+  table.board th.bldg{color:#fff;border-radius:8px;padding:6px 0;font-size:14px}
+  th.bA{background:#2563eb} th.bB{background:#7c3aed}
+  table.board td.floor{font-weight:700;text-align:center;font-size:14px;color:var(--muted);width:44px}
+  table.board col.fcol{width:44px}
+  .unit{width:100%;min-height:54px;border:0;border-radius:10px;background:var(--idle);color:#fff;
+    font-size:15px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    line-height:1.15;padding:4px 2px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+  .unit small{font-size:11px;font-weight:500;opacity:.85}
+  .unit .cd{font-size:13px;font-variant-numeric:tabular-nums}
+  .unit.run{background:var(--run)}
+  .unit.alarm{background:var(--alarm);animation:blink .5s steps(2) infinite}
+  .unit:active{transform:scale(.96)}
+  @keyframes blink{50%{background:#7f1d1d}}
+
+  #alarmBar{position:sticky;top:52px;z-index:6;background:var(--alarm);color:#fff;padding:10px 14px;
+    font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px;animation:blink .5s steps(2) infinite}
+  #alarmBar[hidden]{display:none}
+  #alarmBar button{background:#fff;color:var(--alarm);border:0;border-radius:8px;padding:8px 12px;font-weight:700;font-size:14px;flex-shrink:0}
+  #flash{position:fixed;inset:0;pointer-events:none;z-index:4;background:rgba(220,38,38,.25);display:none;animation:flash .5s steps(2) infinite}
+  @keyframes flash{50%{opacity:0}}
+
+  .q{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .q select{flex:1;min-width:130px;padding:9px;border-radius:10px;border:1px solid var(--line);font-size:15px;background:#fff;color:var(--ink)}
+  .summary{font-size:13px;color:var(--muted);margin:0 2px 8px}
+  table.log{width:100%;border-collapse:collapse;font-size:14px}
+  table.log th,table.log td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+  table.log th{font-size:12.5px;color:var(--muted);font-weight:600}
+  table.log td.t{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12.5px;font-weight:700;color:#fff}
+  .tag.start{background:var(--run)} .tag.cancel{background:var(--ok)} .tag.alarm{background:var(--alarm)}
+  .empty{text-align:center;color:var(--muted);padding:18px 0;font-size:14px}
+  .danger{color:var(--alarm)!important;border-color:#fecaca!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>住戶執行面板</h1>
+  <div id="clock"></div>
+</header>
+<div id="alarmBar" hidden>
+  <span>⚠ 警報：<span id="alarmList"></span></span>
+  <button id="stopAll" type="button">全部取消</button>
+</div>
+<div id="flash"></div>
+
+<main>
+  <section class="card">
+    <h2>住戶</h2>
+    <p class="hint">按一下＝執行（開始 1 分鐘倒數），再按一下＝取消。超過 1 分鐘未取消會發出最大音量警報與震動。請保持此頁面開啟在前景。</p>
+    <div class="tools">
+      <button id="testBtn" type="button">🔊 測試聲音／震動（2 秒）</button>
+    </div>
+    <table class="board" id="board"></table>
+  </section>
+
+  <section class="card">
+    <h2>今日紀錄查詢</h2>
+    <div class="q">
+      <select id="qUnit"></select>
+      <select id="qType">
+        <option value="">全部動作</option>
+        <option value="start">執行</option>
+        <option value="cancel">取消</option>
+        <option value="alarm">警報</option>
+      </select>
+    </div>
+    <p class="summary" id="summary"></p>
+    <table class="log">
+      <thead><tr><th>時間</th><th>住戶</th><th>動作</th></tr></thead>
+      <tbody id="logBody"></tbody>
+    </table>
+    <div class="tools" style="margin-top:12px">
+      <button id="clearBtn" class="danger" type="button">清除今日紀錄</button>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const BUILDINGS = [
+    { b: 'A', doors: ['58', '60'] },
+    { b: 'B', doors: ['2-1', '2'] }
+  ];
+  const FLOORS = 13;
+  const DELAY = 60 * 1000;
+  const KEY_LOG = 'unitPanel.log.v1';
+  const KEY_ACTIVE = 'unitPanel.active.v1';
+  const TYPE_NAME = { start: '執行', cancel: '取消', alarm: '警報' };
+
+  // ---------- 資料 ----------
+  const units = [];          // 依表格順序
+  const unitById = {};
+  for (let f = FLOORS; f >= 1; f--) {
+    for (const { b, doors } of BUILDINGS) {
+      for (const d of doors) {
+        const u = { id: `${b}|${d}|${f}`, b, door: d, floor: f, label: `${b}棟 ${d}號 ${f}F` };
+        units.push(u); unitById[u.id] = u;
+      }
+    }
+  }
+
+  const pad = n => String(n).padStart(2, '0');
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const hms = ts => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+
+  function load(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
+  function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }
+
+  // 紀錄只保留當天
+  let log = load(KEY_LOG);
+  if (!log || log.date !== today()) log = { date: today(), events: [] };
+  let active = load(KEY_ACTIVE) || {};   // id -> { t: 開始時間, alarmed: bool }
+  for (const id of Object.keys(active)) if (!unitById[id]) delete active[id];
+
+  function addEvent(id, type, ts = Date.now()) {
+    if (log.date !== today()) log = { date: today(), events: [] };
+    log.events.push({ id, type, t: ts });
+    save(KEY_LOG, log);
+    renderLog();
+  }
+
+  // ---------- 表格 ----------
+  const board = document.getElementById('board');
+  const btnById = {};
+  (function buildBoard() {
+    let html = '<colgroup><col class="fcol">' + '<col>'.repeat(4) + '</colgroup><thead><tr><th></th>';
+    for (const { b, doors } of BUILDINGS) html += `<th class="bldg b${b}" colspan="${doors.length}">${b} 棟</th>`;
+    html += '</tr><tr><th>樓層</th>';
+    for (const { doors } of BUILDINGS) for (const d of doors) html += `<th>${d} 號</th>`;
+    html += '</tr></thead><tbody>';
+    for (let f = FLOORS; f >= 1; f--) {
+      html += `<tr><td class="floor">${f}F</td>`;
+      for (const { b, doors } of BUILDINGS) for (const d of doors) {
+        html += `<td><button class="unit" type="button" data-id="${b}|${d}|${f}"></button></td>`;
+      }
+      html += '</tr>';
+    }
+    board.innerHTML = html + '</tbody>';
+    board.querySelectorAll('.unit').forEach(btn => { btnById[btn.dataset.id] = btn; });
+    board.addEventListener('click', e => {
+      const btn = e.target.closest('.unit');
+      if (btn) press(btn.dataset.id);
+    });
+  })();
+
+  function renderUnit(id, now = Date.now()) {
+    const u = unitById[id], btn = btnById[id], a = active[id];
+    const tag = `<small>${u.b}-${u.door} ${u.floor}F</small>`;
+    if (!a) {
+      btn.className = 'unit';
+      btn.innerHTML = `執行${tag}`;
+    } else {
+      const left = Math.max(0, DELAY - (now - a.t));
+      if (left > 0) {
+        const s = Math.ceil(left / 1000);
+        btn.className = 'unit run';
+        btn.innerHTML = `取消<span class="cd">${Math.floor(s / 60)}:${pad(s % 60)}</span>${tag}`;
+      } else {
+        btn.className = 'unit alarm';
+        btn.innerHTML = `取消<span class="cd">警報中</span>${tag}`;
+      }
+    }
+  }
+
+  function press(id) {
+    unlockAudio();
+    if (active[id]) {
+      delete active[id];
+      addEvent(id, 'cancel');
+    } else {
+      active[id] = { t: Date.now(), alarmed: false };
+      addEvent(id, 'start');
+      requestWakeLock();
+    }
+    save(KEY_ACTIVE, active);
+    renderUnit(id);
+    tick();
+  }
+
+  // ---------- 主迴圈 ----------
+  const clockEl = document.getElementById('clock');
+  const alarmBar = document.getElementById('alarmBar');
+  const alarmList = document.getElementById('alarmList');
+  const flash = document.getElementById('flash');
+
+  function tick() {
+    const now = Date.now();
+    const d = new Date(now);
+    clockEl.textContent = `${today()}  ${hms(now)}`;
+
+    // 跨日：紀錄自動換成新的一天
+    if (log.date !== today()) { log = { date: today(), events: [] }; save(KEY_LOG, log); renderLog(); }
+
+    const alarming = [];
+    let changed = false;
+    for (const id of Object.keys(active)) {
+      const a = active[id];
+      if (now - a.t >= DELAY) {
+        if (!a.alarmed) { a.alarmed = true; changed = true; addEvent(id, 'alarm', a.t + DELAY); }
+        alarming.push(id);
+      }
+      renderUnit(id, now);
+    }
+    if (changed) save(KEY_ACTIVE, active);
+
+    if (alarming.length) {
+      alarmList.textContent = alarming.map(id => unitById[id].label).join('、');
+      alarmBar.hidden = false; flash.style.display = 'block';
+      startAlarm();
+    } else {
+      alarmBar.hidden = true; flash.style.display = 'none';
+      if (!testing) stopAlarm();
+    }
+  }
+
+  document.getElementById('stopAll').addEventListener('click', () => {
+    for (const id of Object.keys(active)) {
+      if (active[id].alarmed) { delete active[id]; addEvent(id, 'cancel'); renderUnit(id); }
+    }
+    save(KEY_ACTIVE, active);
+    tick();
+  });
+
+  // ---------- 聲音 ----------
+  let ctx = null, nodes = null, vibTimer = null, testing = false;
+
+  function unlockAudio() {
+    try {
+      // iOS 17+：即使靜音開關打開也要發聲
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf; src.connect(ctx.destination); src.start(0);
+    } catch {}
+  }
+
+  function startAlarm() {
+    startVibrate();
+    if (nodes) return;
+    try {
+      if (!ctx) unlockAudio();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') ctx.resume();
+      // 方波警笛：滿幅 (gain=1)，頻率 900–2700Hz 來回掃動，人耳最敏感的頻段
+      const osc = ctx.createOscillator(); osc.type = 'square'; osc.frequency.value = 1800;
+      const osc2 = ctx.createOscillator(); osc2.type = 'sawtooth'; osc2.frequency.value = 1805;
+      const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 2.5;
+      const lfoGain = ctx.createGain(); lfoGain.gain.value = 900;
+      lfo.connect(lfoGain); lfoGain.connect(osc.frequency); lfoGain.connect(osc2.frequency);
+      const shaper = ctx.createWaveShaper();          // 硬削波，推到數位最大值
+      const curve = new Float32Array(256);
+      for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.max(-1, Math.min(1, x * 4)); }
+      shaper.curve = curve;
+      const g = ctx.createGain(); g.gain.value = 1;
+      osc.connect(shaper); osc2.connect(shaper); shaper.connect(g); g.connect(ctx.destination);
+      osc.start(); osc2.start(); lfo.start();
+      nodes = { osc, osc2, lfo, g };
+    } catch {}
+  }
+
+  function stopAlarm() {
+    if (nodes) {
+      try { nodes.osc.stop(); nodes.osc2.stop(); nodes.lfo.stop(); nodes.g.disconnect(); } catch {}
+      nodes = null;
+    }
+    stopVibrate();
+  }
+
+  function startVibrate() {
+    if (vibTimer || !navigator.vibrate) return;
+    const buzz = () => { try { navigator.vibrate([1500, 150, 1500, 150]); } catch {} };
+    buzz(); vibTimer = setInterval(buzz, 3300);
+  }
+  function stopVibrate() {
+    if (vibTimer) { clearInterval(vibTimer); vibTimer = null; }
+    try { navigator.vibrate && navigator.vibrate(0); } catch {}
+  }
+
+  document.getElementById('testBtn').addEventListener('click', () => {
+    unlockAudio();
+    testing = true; startAlarm();
+    setTimeout(() => { testing = false; tick(); }, 2000);
+  });
+
+  // ---------- 螢幕常亮 ----------
+  let wakeLock = null;
+  async function requestWakeLock() {
+    try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (Object.keys(active).length) requestWakeLock();
+      if (ctx && ctx.state === 'suspended') ctx.resume();
+      tick();
+    }
+  });
+  // 重新開啟頁面時，瀏覽器需要使用者先點一下才能出聲
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+
+  // ---------- 查詢 ----------
+  const qUnit = document.getElementById('qUnit');
+  const qType = document.getElementById('qType');
+  const logBody = document.getElementById('logBody');
+  const summary = document.getElementById('summary');
+  (function buildQuery() {
+    let html = '<option value="">全部住戶</option>';
+    for (const { b, doors } of BUILDINGS) for (const d of doors) {
+      html += `<optgroup label="${b}棟 ${d}號">`;
+      for (let f = FLOORS; f >= 1; f--) html += `<option value="${b}|${d}|${f}">${b}棟 ${d}號 ${f}F</option>`;
+      html += '</optgroup>';
+    }
+    qUnit.innerHTML = html;
+    qUnit.addEventListener('change', renderLog);
+    qType.addEventListener('change', renderLog);
+  })();
+
+  function renderLog() {
+    const uid = qUnit.value, type = qType.value;
+    const rows = log.events
+      .filter(e => (!uid || e.id === uid) && (!type || e.type === type))
+      .sort((a, b) => b.t - a.t);
+    const cnt = { start: 0, cancel: 0, alarm: 0 };
+    rows.forEach(e => cnt[e.type]++);
+    summary.textContent = `${log.date}　共 ${rows.length} 筆（執行 ${cnt.start}・取消 ${cnt.cancel}・警報 ${cnt.alarm}）`;
+    logBody.innerHTML = rows.length
+      ? rows.map(e => `<tr><td class="t">${hms(e.t)}</td><td>${unitById[e.id] ? unitById[e.id].label : e.id}</td><td><span class="tag ${e.type}">${TYPE_NAME[e.type]}</span></td></tr>`).join('')
+      : '<tr><td colspan="3" class="empty">今天沒有符合的紀錄</td></tr>';
+  }
+
+  const clearBtn = document.getElementById('clearBtn');
+  let clearArmed = null;
+  clearBtn.addEventListener('click', () => {
+    if (!clearArmed) {   // 第一次按：要求再按一次確認（不用 confirm 對話框，嵌入頁面也能用）
+      clearBtn.textContent = '再按一次確認清除';
+      clearArmed = setTimeout(() => { clearArmed = null; clearBtn.textContent = '清除今日紀錄'; }, 3000);
+      return;
+    }
+    clearTimeout(clearArmed); clearArmed = null; clearBtn.textContent = '清除今日紀錄';
+    log = { date: today(), events: [] };
+    save(KEY_LOG, log);
+    renderLog();
+  });
+
+  // ---------- 啟動 ----------
+  save(KEY_LOG, log);
+  units.forEach(u => renderUnit(u.id));
+  renderLog();
+  tick();
+  setInterval(tick, 250);
+})();
+</script>
+</body>
+</html>
