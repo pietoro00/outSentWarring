@@ -107,6 +107,10 @@
   .seg{display:flex;gap:8px}
   .seg button{flex:1;min-height:52px;border:2px solid var(--line);border-radius:12px;background:#fff;font-size:17px;font-weight:700;color:var(--ink)}
   .seg button.on{border-color:#1d4ed8;background:#dbeafe;color:#1d4ed8}
+  .topic{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;background:#f3f4f6;border-radius:8px;padding:9px 10px;word-break:break-all;user-select:all;-webkit-user-select:all;margin:0 0 8px}
+  #cbCloud{font-size:13px;color:#6b7280;margin:-2px 2px 6px}
+  #cancelBar.alarm #cbCloud{color:#7f1d1d}
+  a.btn{display:inline-block;text-decoration:none}
   .how{margin:0 0 12px;padding-left:20px;line-height:1.75;font-size:14.5px}
 
   /* 下方：平常是三個分頁；有一戶執行中時，換成「大取消鈕」 */
@@ -197,6 +201,29 @@
     </section>
 
     <section class="card">
+      <h2>雲端備援（手機推播）</h2>
+      <p class="hint" style="margin:0 2px 8px">網頁被系統關掉或凍結時，由雲端在警報時間後約 6 秒推播到手機（ntfy App，最高優先）。取消時會一併撤銷。</p>
+      <div class="tools"><button id="cloudToggle" type="button"></button></div>
+      <p class="hint" style="margin:0 2px 4px">你的主題名稱（等同密碼，請勿公開）：</p>
+      <div class="topic" id="topicShow"></div>
+      <div class="tools">
+        <button id="topicCopy" type="button">複製名稱</button>
+        <a id="ntfyLink" class="btn" href="#">用 ntfy App 訂閱</a>
+        <button id="topicNew" type="button">重新產生</button>
+      </div>
+      <ol class="how">
+        <li>手機安裝 <b>ntfy</b> App（Google Play 搜尋 ntfy，<a href="https://docs.ntfy.sh/subscribe/phone/" target="_blank" rel="noopener">說明</a>）。</li>
+        <li>按上面「用 ntfy App 訂閱」，或在 App 按 ＋ 貼上主題名稱（伺服器用預設的 ntfy.sh）。</li>
+        <li>ntfy → 設定 → 打開「<b>持續警報（Keep alerting for highest priority）</b>」。</li>
+        <li>長按該主題 → 通知設定 → 打開「<b>覆蓋勿擾模式</b>」，並選一個很大聲的鈴聲。</li>
+        <li>按「雲端測試」，10 秒後手機要響。</li>
+      </ol>
+      <div class="tools"><button id="cloudTest" type="button">☁ 雲端測試（10 秒後推播）</button></div>
+      <p id="cloudMsg" class="hint" style="margin:0 2px 4px"></p>
+      <p class="hint" style="margin:0 2px">注意：警報的戶名與時間會經過 ntfy.sh 公用服務；沒網路時無法排程備援，網頁會顯示「排程失敗」。</p>
+    </section>
+
+    <section class="card">
       <h2>格子大小</h2>
       <div class="seg" id="sizeSeg">
         <button type="button" data-s="m">標準</button>
@@ -229,6 +256,7 @@
   </nav>
   <div id="cancelBar" class="run" hidden>
     <div class="cbInfo"><b id="cbWho"></b><span id="cbTime"></span></div>
+    <div id="cbCloud" hidden></div>
     <button id="bigCancel" type="button"><span id="cbLbl">👆 按住 1.5 秒取消</span></button>
   </div>
 </div>
@@ -346,12 +374,14 @@
     addEvent(id, 'start');
     requestWakeLock();
     save(KEY_ACTIVE, active);
+    cloudSchedule(id);
     renderUnit(id);
     tick();
   }
 
   function cancelUnit(id) {
     if (!active[id]) return;
+    cloudCancelFor(active[id]);
     delete active[id];
     addEvent(id, 'cancel');
     save(KEY_ACTIVE, active);
@@ -442,7 +472,7 @@
   function cancelAll() {
     const ids = Object.keys(active);
     if (!ids.length) return;
-    for (const id of ids) { delete active[id]; addEvent(id, 'cancel'); renderUnit(id); }
+    for (const id of ids) { cloudCancelFor(active[id]); delete active[id]; addEvent(id, 'cancel'); renderUnit(id); }
     save(KEY_ACTIVE, active);
     tick();
   }
@@ -460,6 +490,9 @@
     if ($('cbWho').textContent !== who) $('cbWho').textContent = who;
     if ($('cbTime').textContent !== tm) $('cbTime').textContent = tm;
     if ($('cancelBar').className !== cls) $('cancelBar').className = cls;
+    const ct = a.sid ? (CLOUD_TXT[a.cloud] || '') : '';
+    if ($('cbCloud').textContent !== ct) $('cbCloud').textContent = ct;
+    $('cbCloud').hidden = !ct;
   }
 
   // ---------- 分頁 ----------
@@ -616,6 +649,110 @@
   }
   $('notifBtn').addEventListener('click', askNotify);
 
+  // ---------- 雲端備援：網頁被系統停掉時，由 ntfy.sh 在時間到後推播到手機 ----------
+  // 按下執行時排程一則「延遲推播」（時間 = 警報時間 + 6 秒）；取消時撤銷。網頁沒被停掉、使用者在 6 秒內取消，就不會多響一次。
+  const CLOUD_HOST = 'https://ntfy.sh', CLOUD_GRACE = 6;
+  const KEY_CLOUD = 'unitPanel.cloud.v1', KEY_CLOUDQ = 'unitPanel.cloudq.v1';
+  const CLOUD_TXT = { sched: '☁ 雲端備援：排程中…', ok: '☁ 雲端備援已排程 ✔　網頁沒響時，手機會推播', fail: '☁ 雲端備援排程失敗（沒網路？），重試中…' };
+  const validTopic = t => typeof t === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(t);
+  const genTopic = () => { const b = new Uint8Array(12); crypto.getRandomValues(b); return 'unitpanel-' + [...b].map(x => (x % 36).toString(36)).join(''); };
+  let cloud = load(KEY_CLOUD) || {};
+  if (!validTopic(cloud.topic)) cloud.topic = genTopic();
+  if (typeof cloud.on !== 'boolean') cloud.on = true;
+  save(KEY_CLOUD, cloud);
+  let cloudQ = load(KEY_CLOUDQ);
+  if (!Array.isArray(cloudQ)) cloudQ = [];
+
+  async function cloudCall(topic, path, params) {
+    const url = `${CLOUD_HOST}/${topic}/${path}` + (params ? '?' + new URLSearchParams(params) : '');
+    const r = await fetch(url, { cache: 'no-store', referrerPolicy: 'no-referrer' });
+    let data = null; try { data = await r.json(); } catch {}
+    return { ok: r.ok, status: r.status, data };
+  }
+
+  function cloudSchedule(id) {
+    const a = active[id];
+    if (!cloud.on || !a) return;
+    a.sid = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    a.topic = cloud.topic; a.cloud = 'sched';
+    save(KEY_ACTIVE, active);
+    cloudTry(id, 0);
+  }
+  async function cloudTry(id, n) {
+    const a = active[id];
+    if (!a || a.alarmed) return;                    // 已取消，或網頁自己已經在響了
+    const sid = a.sid;
+    try {
+      const remain = Math.max(10, Math.ceil((a.t + a.d - Date.now()) / 1000) + CLOUD_GRACE);
+      const res = await cloudCall(a.topic, 'publish', {
+        title: '⚠ 警報：' + unitById[id].label,
+        message: `已超過${fmtDur(Math.round(a.d / 1000))}未取消，請立即處理。`,
+        priority: '5', tags: 'rotating_light', delay: remain + 's', sid
+      });
+      const cur = active[id];
+      if (!cur || cur.sid !== sid) {                // 排程送出的途中已經取消了：馬上撤銷
+        cloudQueue(a.topic, (res.data && res.data.sequence_id) || sid, res.data && res.data.id); return;
+      }
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      cur.cloudKey = (res.data && res.data.sequence_id) || (res.data && res.data.id) || sid;
+      cur.cloud = 'ok'; save(KEY_ACTIVE, active);
+    } catch {
+      const cur = active[id];
+      if (!cur || cur.sid !== sid) return;
+      cur.cloud = 'fail'; save(KEY_ACTIVE, active);
+      if (n < 12) setTimeout(() => cloudTry(id, n + 1), 5000);
+    }
+  }
+  function cloudQueue(topic, ...keys) {
+    for (const key of new Set(keys.filter(Boolean))) if (!cloudQ.some(q => q.topic === topic && q.key === key)) cloudQ.push({ topic, key });
+    save(KEY_CLOUDQ, cloudQ); cloudFlush();
+  }
+  function cloudCancelFor(a) {
+    if (a && (a.sid || a.cloudKey)) cloudQueue(a.topic || cloud.topic, a.cloudKey, a.sid);
+  }
+  let flushing = false;
+  async function cloudFlush() {                     // 撤銷失敗（沒網路）會留在佇列，之後自動重試
+    if (flushing || !cloudQ.length) return;
+    flushing = true;
+    try {
+      for (const q of [...cloudQ]) {
+        try { const r = await cloudCall(q.topic, `${encodeURIComponent(q.key)}/delete`); if (r.status < 500) cloudQ = cloudQ.filter(x => x !== q); } catch {}
+      }
+    } finally { save(KEY_CLOUDQ, cloudQ); flushing = false; }
+  }
+  setInterval(cloudFlush, 8000);
+  window.addEventListener('online', cloudFlush);
+
+  function renderCloudCard() {
+    $('topicShow').textContent = cloud.topic;
+    $('ntfyLink').href = 'ntfy://ntfy.sh/' + cloud.topic;
+    $('cloudToggle').textContent = cloud.on ? '雲端備援：已啟用 ✔（按一下關閉）' : '雲端備援：已關閉（按一下啟用）';
+  }
+  const cloudMsg = t => { $('cloudMsg').textContent = t; };
+  $('cloudToggle').addEventListener('click', () => { cloud.on = !cloud.on; save(KEY_CLOUD, cloud); renderCloudCard(); });
+  $('topicCopy').addEventListener('click', () => {
+    try { navigator.clipboard.writeText(cloud.topic).then(() => cloudMsg('已複製主題名稱。'), () => cloudMsg('無法自動複製，請長按上面的名稱手動複製。')); }
+    catch { cloudMsg('無法自動複製，請長按上面的名稱手動複製。'); }
+  });
+  let newArmed = null;
+  $('topicNew').addEventListener('click', () => {
+    if (!newArmed) {
+      $('topicNew').textContent = '再按一次確認';
+      newArmed = setTimeout(() => { newArmed = null; $('topicNew').textContent = '重新產生'; }, 3000);
+      return;
+    }
+    clearTimeout(newArmed); newArmed = null; $('topicNew').textContent = '重新產生';
+    cloud.topic = genTopic(); save(KEY_CLOUD, cloud); renderCloudCard();
+    cloudMsg('已換新名稱，請在手機 ntfy App 重新訂閱（舊的可以刪除）。');
+  });
+  $('cloudTest').addEventListener('click', async () => {
+    cloudMsg('送出中…');
+    try {
+      const r = await cloudCall(cloud.topic, 'publish', { title: '☁ 雲端測試', message: '收到這則，代表手機推播設定成功。', priority: '5', tags: 'white_check_mark', delay: '10s', sid: 'test' + Date.now().toString(36) });
+      cloudMsg(r.ok ? '已送出，約 10 秒後手機會響。沒響請檢查 ntfy App 的訂閱與通知權限。' : `送出失敗（HTTP ${r.status}）。`);
+    } catch { cloudMsg('送出失敗，請檢查網路。'); }
+  });
+
   document.getElementById('testBtn').addEventListener('click', () => {
     unlockAudio();
     testing = true; startAlarm();
@@ -745,7 +882,7 @@
     lockSig = sig;
     const locked = ids.length > 0;
     for (const u of units) btnById[u.id].disabled = locked && !active[u.id];
-    ['testBtn', 'bgTestBtn', 'notifBtn', 'unlockBtn', 'clearBtn', 'qUnit', 'qType'].forEach(id => { $(id).disabled = locked; });
+    ['testBtn', 'bgTestBtn', 'notifBtn', 'cloudToggle', 'topicCopy', 'topicNew', 'cloudTest', 'unlockBtn', 'clearBtn', 'qUnit', 'qType'].forEach(id => { $(id).disabled = locked; });
     $('lockBadge').hidden = !locked;
     $('tabs').hidden = locked;               // 執行中：下方分頁換成大取消鈕，也不能切到別頁
     $('cancelBar').hidden = !locked;
@@ -756,6 +893,8 @@
   // ---------- 啟動 ----------
   renderDelay();
   renderNotif();
+  renderCloudCard();
+  cloudFlush();
   save(KEY_LOG, log);
   units.forEach(u => renderUnit(u.id));
   renderLog();
